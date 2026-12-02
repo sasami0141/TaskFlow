@@ -247,7 +247,7 @@ function taskflowParseTaskDeadline(deadlineAt, deadline) {
   }
   if (typeof deadline === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(deadline)) {
     try {
-        return Utilities.parseDate(deadline + 'T09:00', TASKFLOW_TIME_ZONE, "yyyy-MM-dd'T'HH:mm");
+        return Utilities.parseDate(deadline + 'T07:00', TASKFLOW_TIME_ZONE, "yyyy-MM-dd'T'HH:mm");
     } catch (error) {
         return null;
     }

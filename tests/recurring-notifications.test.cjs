@@ -95,7 +95,7 @@ test('GAS parses date-only deadlines and recognizes legacy primary keys', () => 
     vm.runInNewContext(gasCode, context);
 
     const deadline = context.taskflowParseTaskDeadline('', '2026-03-01');
-    assert.equal(deadline.toISOString(), '2026-03-01T00:00:00.000Z');
+    assert.equal(deadline.toISOString(), '2026-02-28T22:00:00.000Z');
 
     const task = {
         id: 'task-1',
