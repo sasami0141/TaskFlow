@@ -202,6 +202,92 @@ function calculateDate(baseDateStr, type, amount) {
     const tzOffset = d.getTimezoneOffset() * 60000;
     return (new Date(d - tzOffset)).toISOString().slice(0, 16);
 }
+function calculateAbsoluteDate(baseDate, recurring) {
+    const d = baseDate instanceof Date ? new Date(baseDate.getTime()) : new Date(baseDate);
+    if (Number.isNaN(d.getTime())) return null;
+    if (recurring === 'daily') d.setUTCDate(d.getUTCDate() + 1);
+    else if (recurring === 'weekly') d.setUTCDate(d.getUTCDate() + 7);
+    else if (recurring === 'monthly') {
+        const currentDay = d.getUTCDate();
+        let targetYear = d.getUTCFullYear();
+        let targetMonth = d.getUTCMonth() + 1;
+        if (targetMonth > 11) {
+            targetYear++;
+            targetMonth = 0;
+        }
+        const maxDay = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+        d.setUTCFullYear(targetYear, targetMonth, Math.min(currentDay, maxDay));
+    } else return null;
+    return d;
+}
+function shiftDateOnlyValue(value, recurring) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return '';
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value));
+    const year = Number(match[1]);
+    const month = Number(match[2]) - 1;
+    const day = Number(match[3]);
+    let nextYear = year;
+    let nextMonth = month;
+    let nextDay = day;
+    if (recurring === 'daily') {
+        const next = new Date(Date.UTC(year, month, day + 1));
+        nextYear = next.getUTCFullYear();
+        nextMonth = next.getUTCMonth();
+        nextDay = next.getUTCDate();
+    } else if (recurring === 'weekly') {
+        const next = new Date(Date.UTC(year, month, day + 7));
+        nextYear = next.getUTCFullYear();
+        nextMonth = next.getUTCMonth();
+        nextDay = next.getUTCDate();
+    } else if (recurring === 'monthly') {
+        nextMonth++;
+        if (nextMonth > 11) {
+            nextMonth = 0;
+            nextYear++;
+        }
+        nextDay = Math.min(day, new Date(Date.UTC(nextYear, nextMonth + 1, 0)).getUTCDate());
+    } else return '';
+    return String(nextYear).padStart(4, '0') + '-' +
+        String(nextMonth + 1).padStart(2, '0') + '-' +
+        String(nextDay).padStart(2, '0');
+}
+function getNextRecurringTask(task) {
+    if (!task || !task.recurring || task.recurring === 'none') return null;
+    let nextDateStr = '';
+    if (task.recurring === 'daily') nextDateStr = calculateDate(task.deadline, 'days', 1);
+    else if (task.recurring === 'weekly') nextDateStr = calculateDate(task.deadline, 'days', 7);
+    else if (task.recurring === 'monthly') nextDateStr = calculateDate(task.deadline, 'months', 1);
+
+    if (task.deadline && /^\d{4}-\d{2}-\d{2}$/.test(task.deadline)) {
+        nextDateStr = shiftDateOnlyValue(task.deadline, task.recurring);
+    }
+    if (!nextDateStr) return null;
+
+    let nextNotificationAt = '';
+    if (task.notificationMode === 'custom' && task.notificationAt) {
+        const shifted = calculateAbsoluteDate(task.notificationAt, task.recurring);
+        if (shifted) nextNotificationAt = shifted.toISOString();
+    }
+
+    const nextExtraDates = Array.isArray(task.extraDates)
+        ? task.extraDates.map(function(date) {
+            if (/^\d{4}-\d{2}-\d{2}$/.test(String(date))) return shiftDateOnlyValue(date, task.recurring);
+            const shifted = calculateAbsoluteDate(date, task.recurring);
+            return shifted ? shifted.toISOString().slice(0, 16) : date;
+        }).filter(Boolean)
+        : [];
+
+    return {
+        ...task,
+        id: generateId(),
+        completed: false,
+        deadline: nextDateStr,
+        deadlineAt: /^\d{4}-\d{2}-\d{2}$/.test(nextDateStr) ? '' : new Date(nextDateStr).toISOString(),
+        notificationMode: task.notificationMode || 'none',
+        notificationAt: nextNotificationAt,
+        extraDates: nextExtraDates
+    };
+}
 
 function toDatetimeLocalValue(dateValue) {
     if (!dateValue) return '';
@@ -269,17 +355,8 @@ function replaceAllTasks(tasks) {
 async function toggleTaskStatus(task) {
     task.completed = !task.completed;
     if(task.completed && task.recurring && task.recurring !== 'none') {
-        let newDateStr = calculateDate(task.deadline, 'days', 1);
-        const nextTask = {
-            ...task,
-            id: generateId(),
-            completed: false,
-            deadline: newDateStr,
-            deadlineAt: new Date(newDateStr).toISOString(),
-            notificationMode: task.notificationMode === 'custom' ? 'none' : task.notificationMode,
-            notificationAt: ''
-        };
-        await saveTask(nextTask);
+        const nextTask = getNextRecurringTask(task);
+        if (nextTask) await saveTask(nextTask);
     }
     return saveTask(task);
 }
@@ -540,7 +617,9 @@ function setupUI() {
             title, 
             startDate: document.getElementById('task-start').value,
             deadline: document.getElementById('task-deadline').value,
-            deadlineAt: document.getElementById('task-deadline').value ? new Date(document.getElementById('task-deadline').value).toISOString() : '',
+            deadlineAt: document.getElementById('task-deadline').value && document.getElementById('task-deadline').value.includes('T')
+                ? new Date(document.getElementById('task-deadline').value).toISOString()
+                : '',
             notificationMode,
             notificationAt: notificationAt ? notificationAt.toISOString() : '',
             priority: document.getElementById('task-priority').value,
@@ -594,8 +673,12 @@ function openModal(task = null, defaultDateStr = null) {
     document.getElementById('task-id').value = task ? task.id : '';
     document.getElementById('task-id').dataset.completed = task ? task.completed : 'false';
     document.getElementById('task-title').value = task ? task.title : '';
-    document.getElementById('task-start').value = task && task.startDate ? task.startDate : '';
-    document.getElementById('task-deadline').value = task ? task.deadline : (defaultDateStr ? defaultDateStr + 'T12:00' : '');
+    const startInput = document.getElementById('task-start');
+    startInput.value = task && task.startDate ? task.startDate : '';
+    startInput.type = task && task.startDate && task.startDate.includes('T') ? 'datetime-local' : 'date';
+    const deadlineInput = document.getElementById('task-deadline');
+    deadlineInput.value = task ? task.deadline : (defaultDateStr || '');
+    deadlineInput.type = task && task.deadline && task.deadline.includes('T') ? 'datetime-local' : 'date';
     document.getElementById('task-notification-mode').value = task && task.notificationMode ? task.notificationMode : 'none';
     document.getElementById('task-notification-at').value = task && task.notificationAt ? toDatetimeLocalValue(task.notificationAt) : '';
     document.getElementById('task-notification-time-group').style.display = document.getElementById('task-notification-mode').value === 'custom' ? 'block' : 'none';
@@ -780,7 +863,7 @@ function renderTasks() {
                         <div class="task-content">
                             <input type="text" class="inline-edit-title" value="${task.title}">
                             <div class="task-meta">
-                                <span class="inline-date-wrapper">📅 <input type="datetime-local" class="inline-edit-date" value="${task.deadline || ''}"></span>
+                                <span class="inline-date-wrapper">📅 <input type="${task.deadline && task.deadline.includes('T') ? 'datetime-local' : 'date'}" class="inline-edit-date" value="${task.deadline || ''}"></span>
                                 <span class="inline-date-wrapper">${priorityIcon}</span>
                             </div>
                         </div>
@@ -790,7 +873,11 @@ function renderTasks() {
             const taskItemEl = li.querySelector('.task-item');
             
             taskItemEl.querySelector('.inline-edit-title').addEventListener('change', async e => { task.title = e.target.value; await saveTask(task); });
-            taskItemEl.querySelector('.inline-edit-date').addEventListener('change', async e => { task.deadline = e.target.value; task.deadlineAt = e.target.value ? new Date(e.target.value).toISOString() : ''; await saveTask(task); loadTasks(); });
+            taskItemEl.querySelector('.inline-edit-date').addEventListener('change', async e => {
+                task.deadline = e.target.value;
+                task.deadlineAt = e.target.value && e.target.value.includes('T') ? new Date(e.target.value).toISOString() : '';
+                await saveTask(task); loadTasks();
+            });
             taskItemEl.querySelector('.task-chk').addEventListener('change', async (e) => { await toggleTaskStatus(task); loadTasks(); });
 
             applySwipeToDelete(li, taskItemEl, task);

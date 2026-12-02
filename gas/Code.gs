@@ -191,8 +191,9 @@ function scanTaskNotifications() {
     const due = [];
     tasks.forEach(function(task) {
       if (task.completed) return;
-      const notice = taskflowGetEligibleNotice(task, now);
-      if (notice && !loggedKeys.has(notice.key)) due.push(notice);
+      taskflowGetEligibleNotices(task, now).forEach(function(notice) {
+        if (!loggedKeys.has(notice.key)) due.push(notice);
+      });
     });
     if (due.length === 0) return;
 
@@ -220,13 +221,22 @@ function scanTaskNotifications() {
 function taskflowReadTask(row, headers) {
   const values = {};
   headers.forEach(function(header, index) { values[header] = row[index]; });
+  let extraDates = [];
+  try {
+    const parsed = JSON.parse(String(values.extraDates || '[]'));
+    if (Array.isArray(parsed)) extraDates = parsed;
+  } catch (error) {
+    extraDates = [];
+  }
   return {
     id: String(values.id || ''),
     title: String(values.title || '(タイトルなし)'),
     deadline: taskflowParseTaskDeadline(values.deadlineAt, values.deadline),
     completed: values.completed === true || String(values.completed).toLowerCase() === 'true',
     notificationMode: String(values.notificationMode || 'none'),
-    notificationAt: String(values.notificationAt || '')
+    notificationAt: String(values.notificationAt || ''),
+    recurring: String(values.recurring || 'none'),
+    extraDates: extraDates
   };
 }
 
@@ -234,6 +244,13 @@ function taskflowParseTaskDeadline(deadlineAt, deadline) {
   if (deadlineAt) {
     const exactDate = new Date(deadlineAt);
     return Number.isNaN(exactDate.getTime()) ? null : exactDate;
+  }
+  if (typeof deadline === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(deadline)) {
+    try {
+        return Utilities.parseDate(deadline + 'T09:00', TASKFLOW_TIME_ZONE, "yyyy-MM-dd'T'HH:mm");
+    } catch (error) {
+        return null;
+    }
   }
   if (typeof deadline !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(deadline)) return null;
   try {
@@ -269,4 +286,39 @@ function taskflowGetEligibleNotice(task, now) {
     title: task.title,
     deadline: deadline
   };
+}
+
+function taskflowGetEligibleNotices(task, now) {
+  const notices = [];
+  const primary = taskflowGetEligibleNotice(task, now);
+  if (primary) notices.push(primary);
+
+  if (task.notificationMode !== 'within24h' && task.notificationMode !== 'deadlineMorning') {
+    return notices;
+  }
+  if (!Array.isArray(task.extraDates)) return notices;
+
+  const seen = new Set();
+  task.extraDates.forEach(function(extraDate) {
+    if (typeof extraDate !== 'string') return;
+    const parsed = taskflowParseTaskDeadline('', extraDate);
+    if (!parsed) return;
+    if (task.deadline && task.deadline.toISOString() === parsed.toISOString()) return;
+    const occurrence = {
+      id: task.id,
+      title: task.title,
+      deadline: parsed,
+      completed: false,
+      notificationMode: task.notificationMode,
+      notificationAt: '',
+      recurring: task.recurring
+    };
+    const notice = taskflowGetEligibleNotice(occurrence, now);
+    if (!notice) return;
+    notice.key = JSON.stringify([task.id, task.notificationMode, parsed.toISOString(), 'extraDate']);
+    if (seen.has(notice.key)) return;
+    seen.add(notice.key);
+    notices.push(notice);
+  });
+  return notices;
 }
