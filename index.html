@@ -168,7 +168,16 @@
             <div class="modal-body">
                 <input type="hidden" id="task-id">
                 <div class="form-group"><label>タスク名</label><input type="text" id="task-title" placeholder="何をする予定ですか？" required></div>
-                <div class="form-row"><div class="form-group half"><label>開始日</label><input type="date" id="task-start"></div><div class="form-group half"><label>期限</label><input type="date" id="task-deadline"></div></div>
+                <div class="form-row">
+                    <div class="form-group half">
+                        <label for="task-start">開始日</label><input type="date" id="task-start">
+                        <label for="task-start-time" style="margin-top:8px;">開始時刻（任意）</label><input type="time" id="task-start-time">
+                    </div>
+                    <div class="form-group half">
+                        <label for="task-deadline">期限日</label><input type="date" id="task-deadline">
+                        <label for="task-deadline-time" style="margin-top:8px;">期限時刻（任意）</label><input type="time" id="task-deadline-time">
+                    </div>
+                </div>
                 <div class="form-group">
                     <label for="task-notification-mode">期限メール通知</label>
                     <select id="task-notification-mode">
@@ -202,6 +211,6 @@
     </nav>
 
     <!-- ★ ファイル名を app_core.js に変更し、古いファイルの読み込みを完全に遮断 ★ -->
-    <script src="js/app_core.js?v=50"></script>
+    <script src="js/app_core.js?v=51"></script>
 </body>
 </html>
