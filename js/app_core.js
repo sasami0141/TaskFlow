@@ -202,6 +202,14 @@ function calculateDate(baseDateStr, type, amount) {
     const tzOffset = d.getTimezoneOffset() * 60000;
     return (new Date(d - tzOffset)).toISOString().slice(0, 16);
 }
+function splitDateTimeInputValue(value) {
+    const match = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}))?$/.exec(String(value || ''));
+    return match ? { date: match[1], time: match[2] || '' } : { date: '', time: '' };
+}
+function combineDateTimeInputValue(date, time) {
+    if (!date) return '';
+    return time ? date + 'T' + time : date;
+}
 function calculateAbsoluteDate(baseDate, recurring) {
     const d = baseDate instanceof Date ? new Date(baseDate.getTime()) : new Date(baseDate);
     if (Number.isNaN(d.getTime())) return null;
@@ -612,13 +620,21 @@ function setupUI() {
             data: div.querySelector('.img-data').value
         })).filter(i => i.data !== '');
 
+        const startDate = combineDateTimeInputValue(
+            document.getElementById('task-start').value,
+            document.getElementById('task-start-time').value
+        );
+        const deadline = combineDateTimeInputValue(
+            document.getElementById('task-deadline').value,
+            document.getElementById('task-deadline-time').value
+        );
         const task = {
             id: document.getElementById('task-id').value || null,
             title, 
-            startDate: document.getElementById('task-start').value,
-            deadline: document.getElementById('task-deadline').value,
-            deadlineAt: document.getElementById('task-deadline').value && document.getElementById('task-deadline').value.includes('T')
-                ? new Date(document.getElementById('task-deadline').value).toISOString()
+            startDate,
+            deadline,
+            deadlineAt: deadline && deadline.includes('T')
+                ? new Date(deadline).toISOString()
                 : '',
             notificationMode,
             notificationAt: notificationAt ? notificationAt.toISOString() : '',
@@ -673,12 +689,14 @@ function openModal(task = null, defaultDateStr = null) {
     document.getElementById('task-id').value = task ? task.id : '';
     document.getElementById('task-id').dataset.completed = task ? task.completed : 'false';
     document.getElementById('task-title').value = task ? task.title : '';
+    const startParts = splitDateTimeInputValue(task && task.startDate);
     const startInput = document.getElementById('task-start');
-    startInput.value = task && task.startDate ? task.startDate : '';
-    startInput.type = task && task.startDate && task.startDate.includes('T') ? 'datetime-local' : 'date';
+    startInput.value = startParts.date;
+    document.getElementById('task-start-time').value = startParts.time;
+    const deadlineParts = splitDateTimeInputValue(task ? task.deadline : defaultDateStr);
     const deadlineInput = document.getElementById('task-deadline');
-    deadlineInput.value = task ? task.deadline : (defaultDateStr || '');
-    deadlineInput.type = task && task.deadline && task.deadline.includes('T') ? 'datetime-local' : 'date';
+    deadlineInput.value = deadlineParts.date;
+    document.getElementById('task-deadline-time').value = deadlineParts.time;
     document.getElementById('task-notification-mode').value = task && task.notificationMode ? task.notificationMode : 'none';
     document.getElementById('task-notification-at').value = task && task.notificationAt ? toDatetimeLocalValue(task.notificationAt) : '';
     document.getElementById('task-notification-time-group').style.display = document.getElementById('task-notification-mode').value === 'custom' ? 'block' : 'none';

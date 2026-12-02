@@ -1,9 +1,9 @@
-const CACHE_NAME = 'v-50';
+const CACHE_NAME = 'v-51';
 const urlsToCache = [
   './',
   './index.html',
   './css/style.css',
-  './js/app_core.js?v=50',
+  './js/app_core.js?v=51',
   './manifest.json',
   './taskflow_icon.png'
 ];
