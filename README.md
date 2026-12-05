@@ -24,6 +24,12 @@
 5. Apps Scriptエディタで `installTaskNotificationTrigger` を選び、一度「実行」します。Googleの権限確認が表示されたら、スプレッドシートの読み書き、Gmail、トリガー実行を許可します。この関数は現在ログイン中のアカウントが作成した同じ通知スキャン用トリガーを置き換え、5分ごとのトリガーを1つ作成します。送信元を別のGoogleアカウントに切り替える場合は、旧アカウントで古いトリガーを削除し、新アカウントにスプレッドシートの編集権限を付与してから、そのアカウントでこの関数を実行してください。
 6. TaskFlowの「Google Apps Script 同期」でWebアプリURLとAPIキーを保存します。同期成功後、スプレッドシートに `tasks` シートが作成され、最新スナップショットに置き換わります。既存のGAS設定を更新する場合は、新しい `gas/Code.gs` を貼り付けて保存し、Webアプリを新しいバージョンとして再デプロイしてください。Gmailの送信エイリアス機能を使う初回は、`GmailApp` の権限も許可します。既存のURL、APIキー、トリガーはそのまま利用できます。
 
+### Anime Tsundokuからの同期
+
+Anime Tsundokuの画面はGitHub Pages上で動作し、アプリのローカル設定にTaskFlowと同じGAS `/exec` URLおよび既存のAPIキーを入力します。キーはソースへ含めず、GASの `TASKFLOW_API_KEY` を新設・変更する必要もありません。同期リクエストは `{ apiKey, action: "animeSnapshot", records: [...] }` の形式で、`records` はAnime Tsundokuの全件スナップショットです。各レコードには一意な空でない文字列 `id` が必要です。GASは認証と全件検証を終えてから、TaskFlowと同じ紐づけスプレッドシートの専用 `Anime Tsundoku` シートだけを置き換えます。保存形式は `id` と `recordJson` の2列です。この操作は `tasks` と `_notification_log` を読み書きしません。TaskFlowの既存 `{ apiKey, tasks, notificationEmail }` リクエストと通知処理は従来どおりです。
+
+このルートを利用するには `gas/Code.gs` の更新後、Apps Scriptで「デプロイ」→「デプロイを管理」→対象ウェブアプリの編集（鉛筆）→「バージョン」→「新バージョン」→「デプロイ」を実行します。これはスクリプトを編集・デプロイできるアカウントによる承認が必要です。通常は既存デプロイの `/exec` URL、APIキー、通知トリガーを変更する必要はありません。デプロイ後、Anime Tsundokuのローカル設定に既存URLとキーを入力してください。
+
 ### 通知先メールアドレス
 
 TaskFlowの「設定」>「Google Apps Script 同期」で通知先を入力し、「同期設定を保存」してください。変更は次回のタスク同期でGASへ一方向に送られ、GASのスクリプトプロパティ `TASKFLOW_NOTIFICATION_EMAIL` に保存されます。空欄を保存すると設定が消去され、従来どおり `Session.getEffectiveUser().getEmail()` のアドレスへ送信されます。通知先を省略した旧バージョンからのリクエストは、保存済みの通知先を変更しません。
