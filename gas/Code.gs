@@ -232,6 +232,8 @@ function taskflowReadTask(row, headers) {
     id: String(values.id || ''),
     title: String(values.title || '(タイトルなし)'),
     deadline: taskflowParseTaskDeadline(values.deadlineAt, values.deadline),
+    deadlineIsDateOnly: !values.deadlineAt &&
+      typeof values.deadline === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(values.deadline),
     completed: values.completed === true || String(values.completed).toLowerCase() === 'true',
     notificationMode: String(values.notificationMode || 'none'),
     notificationAt: String(values.notificationAt || ''),
@@ -274,12 +276,15 @@ function taskflowGetEligibleNotice(task, now) {
 
   if (mode !== 'within24h' && mode !== 'deadlineMorning') return null;
   const deadline = task.deadline;
-  if (!deadline || now > deadline) return null;
-  if (mode === 'within24h' && now < new Date(deadline.getTime() - 24 * 60 * 60 * 1000)) return null;
+  if (!deadline) return null;
+  if (mode === 'within24h') {
+    if (now > deadline || now < new Date(deadline.getTime() - 24 * 60 * 60 * 1000)) return null;
+  }
   if (mode === 'deadlineMorning') {
     if (Utilities.formatDate(now, TASKFLOW_TIME_ZONE, 'yyyy-MM-dd') !==
         Utilities.formatDate(deadline, TASKFLOW_TIME_ZONE, 'yyyy-MM-dd') ||
         Number(Utilities.formatDate(now, TASKFLOW_TIME_ZONE, 'H')) < 7) return null;
+    if (!task.deadlineIsDateOnly && now > deadline) return null;
   }
   return {
     key: JSON.stringify([task.id, mode, deadline.toISOString()]),
@@ -308,6 +313,7 @@ function taskflowGetEligibleNotices(task, now) {
       id: task.id,
       title: task.title,
       deadline: parsed,
+      deadlineIsDateOnly: /^\d{4}-\d{2}-\d{2}$/.test(extraDate),
       completed: false,
       notificationMode: task.notificationMode,
       notificationAt: '',
