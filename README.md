@@ -17,18 +17,18 @@
 
 ### GASの設定・デプロイ
 
-1. Google Sheetsで同期先のスプレッドシートを作成し、「拡張機能」→「Apps Script」を開きます。リポジトリの [`gas/Code.gs`](gas/Code.gs) の内容をApps Scriptのエディタへ貼り付けて保存します。スプレッドシートに紐づくスクリプトとして使ってください。
+1. Google Sheetsで同期先のスプレッドシートを作成し、「拡張機能」→「Apps Script」を開きます。リポジトリの [`gas/Code.gs`](gas/Code.gs) と [`gas/AnimeTsundoku.gs`](gas/AnimeTsundoku.gs) を、Apps Script側でも同名の別々の `.gs` ファイルとして作成して内容を貼り付けます。スプレッドシートに紐づくスクリプトとして使ってください。
 2. Apps Scriptの「プロジェクトの設定」→「タイムゾーン」を `Asia/Tokyo` にします。従来の期限日時（`deadline`）は日本時間として解釈されます。
 3. 「プロジェクトの設定」→「スクリプト プロパティ」に `TASKFLOW_API_KEY` を追加し、十分に長いランダムな専用キーを設定します。キーをソースコードへ書かず、TaskFlow設定画面にも同じ値を入力します。Gmailの送信エイリアスを使う場合は、確認済みアドレスを `TASKFLOW_NOTIFICATION_FROM` に設定します。未設定ならトリガー作成アカウントの標準アドレスから送ります。
 4. 「デプロイ」→「新しいデプロイ」→「ウェブアプリ」を選択します。「次のユーザーとして実行」は自分、「アクセスできるユーザー」は組織ポリシーで許可される範囲に設定します。TaskFlowは匿名リクエストでAPIキー認証するため、匿名アクセスが許可されないと同期できません（Googleアカウントの認証情報を送る方式ではありません）。デプロイ後の `/exec` URLをTaskFlowの設定画面に登録します。
 5. Apps Scriptエディタで `installTaskNotificationTrigger` を選び、一度「実行」します。Googleの権限確認が表示されたら、スプレッドシートの読み書き、Gmail、トリガー実行を許可します。この関数は現在ログイン中のアカウントが作成した同じ通知スキャン用トリガーを置き換え、5分ごとのトリガーを1つ作成します。送信元を別のGoogleアカウントに切り替える場合は、旧アカウントで古いトリガーを削除し、新アカウントにスプレッドシートの編集権限を付与してから、そのアカウントでこの関数を実行してください。
-6. TaskFlowの「Google Apps Script 同期」でWebアプリURLとAPIキーを保存します。同期成功後、スプレッドシートに `tasks` シートが作成され、最新スナップショットに置き換わります。既存のGAS設定を更新する場合は、新しい `gas/Code.gs` を貼り付けて保存し、Webアプリを新しいバージョンとして再デプロイしてください。Gmailの送信エイリアス機能を使う初回は、`GmailApp` の権限も許可します。既存のURL、APIキー、トリガーはそのまま利用できます。
+6. TaskFlowの「Google Apps Script 同期」でWebアプリURLとAPIキーを保存します。同期成功後、スプレッドシートに `tasks` シートが作成され、最新スナップショットに置き換わります。既存のGASを更新する場合は、該当するリポジトリ内の `.gs` ファイルをApps Script側でも個別に更新・追加して保存し、Webアプリを新しいバージョンとして再デプロイしてください。Apps Script側にリポジトリにない独自関数（例: `testTaskflowEmailDelivery`）がある場合は削除せず、そのまま保持します。Gmailの送信エイリアス機能を使う初回は、`GmailApp` の権限も許可します。既存のURL、APIキー、トリガーはそのまま利用できます。
 
 ### Anime Tsundokuからの同期
 
 Anime Tsundokuの画面はGitHub Pages上で動作し、アプリのローカル設定にTaskFlowと同じGAS `/exec` URLおよび既存のAPIキーを入力します。キーはソースへ含めず、GASの `TASKFLOW_API_KEY` を新設・変更する必要もありません。同期リクエストは `{ apiKey, action: "animeSnapshot", records: [...] }` の形式で、`records` はAnime Tsundokuの全件スナップショットです。各レコードには一意な空でない文字列 `id` が必要です。GASは認証と全件検証を終えてから、TaskFlowと同じ紐づけスプレッドシートの専用 `Anime Tsundoku` シートだけを置き換えます。保存形式は `id` と `recordJson` の2列です。この操作は `tasks` と `_notification_log` を読み書きしません。TaskFlowの既存 `{ apiKey, tasks, notificationEmail }` リクエストと通知処理は従来どおりです。
 
-このルートを利用するには `gas/Code.gs` の更新後、Apps Scriptで「デプロイ」→「デプロイを管理」→対象ウェブアプリの編集（鉛筆）→「バージョン」→「新バージョン」→「デプロイ」を実行します。これはスクリプトを編集・デプロイできるアカウントによる承認が必要です。通常は既存デプロイの `/exec` URL、APIキー、通知トリガーを変更する必要はありません。デプロイ後、Anime Tsundokuのローカル設定に既存URLとキーを入力してください。
+このルートは [`gas/AnimeTsundoku.gs`](gas/AnimeTsundoku.gs) に分離されています。`Code.gs` と `AnimeTsundoku.gs` をApps Script側で別々のファイルとして更新・追加してから、「デプロイ」→「デプロイを管理」→対象ウェブアプリの編集（鉛筆）→「バージョン」→「新バージョン」→「デプロイ」を実行します。Apps Script側のリポジトリ外の独自関数は残してください。この操作はスクリプトを編集・デプロイできるアカウントによる承認が必要です。通常は既存デプロイの `/exec` URL、APIキー、通知トリガーを変更する必要はありません。デプロイ後、Anime Tsundokuのローカル設定に既存URLとキーを入力してください。
 
 ### 通知先メールアドレス
 

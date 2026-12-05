@@ -4,7 +4,10 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-const gasCode = fs.readFileSync(path.join(__dirname, '..', 'gas', 'Code.gs'), 'utf8');
+const gasCode = [
+    fs.readFileSync(path.join(__dirname, '..', 'gas', 'Code.gs'), 'utf8'),
+    fs.readFileSync(path.join(__dirname, '..', 'gas', 'AnimeTsundoku.gs'), 'utf8')
+].join('\n');
 
 function createGasHarness() {
     const properties = { TASKFLOW_API_KEY: 'test-api-key' };
