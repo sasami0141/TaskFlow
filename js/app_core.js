@@ -144,11 +144,15 @@ async function syncTasksToGas() {
     let syncFailed = false;
     try {
         const tasks = await getAllTasks();
+        const tasksForGas = tasks.map(t => ({
+            ...t,
+            images: Array.isArray(t.images) ? t.images.map(img => ({ name: img.name || '画像' })) : []
+        }));
         await fetch(url, {
             method: 'POST',
             mode: 'no-cors',
             headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-            body: JSON.stringify({ apiKey, tasks, notificationEmail: getGasNotificationEmail() })
+            body: JSON.stringify({ apiKey, tasks: tasksForGas, notificationEmail: getGasNotificationEmail() })
         });
         updateGasSyncStatus('同期リクエストを送信しました。受信結果はGAS側で確認してください。');
     } catch (error) {
@@ -165,6 +169,7 @@ async function syncTasksToGas() {
         }
     }
 }
+
 function syncTasksManually() {
     const url = getGasSyncUrl();
     const apiKey = getGasSyncApiKey();
@@ -259,6 +264,7 @@ function shiftDateOnlyValue(value, recurring) {
         String(nextMonth + 1).padStart(2, '0') + '-' +
         String(nextDay).padStart(2, '0');
 }
+
 function getNextRecurringTask(task) {
     if (!task || !task.recurring || task.recurring === 'none') return null;
     let nextDateStr = '';
@@ -281,7 +287,7 @@ function getNextRecurringTask(task) {
         ? task.extraDates.map(function(date) {
             if (/^\d{4}-\d{2}-\d{2}$/.test(String(date))) return shiftDateOnlyValue(date, task.recurring);
             const shifted = calculateAbsoluteDate(date, task.recurring);
-            return shifted ? shifted.toISOString().slice(0, 16) : date;
+            return shifted ? toDatetimeLocalValue(shifted) : date;
         }).filter(Boolean)
         : [];
 
@@ -637,7 +643,7 @@ function setupUI() {
                 ? new Date(deadline).toISOString()
                 : '',
             notificationMode,
-            notificationAt: notificationAt ? notificationAt.toISOString() : '',
+             notificationAt: notificationMode === 'custom' && notificationAt ? notificationAt.toISOString() : '',
             priority: document.getElementById('task-priority').value,
             recurring: document.getElementById('task-recurring').value,
             memo: document.getElementById('task-memo').value,
@@ -724,12 +730,18 @@ function openModal(task = null, defaultDateStr = null) {
 
 function renderExtraDates() {
     const container = document.getElementById('extra-dates-container');
-    container.innerHTML = '';
+    container.replaceChildren();
     currentExtraDates.sort().forEach((dateStr, index) => {
         const div = document.createElement('div');
         div.className = 'extra-date-item';
-        div.innerHTML = `<span>${dateStr}</span> <button type="button" class="btn-remove-date">×</button>`;
-        div.querySelector('.btn-remove-date').onclick = () => { currentExtraDates.splice(index, 1); renderExtraDates(); };
+        const span = document.createElement('span');
+        span.textContent = dateStr;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn-remove-date';
+        btn.textContent = '×';
+        btn.onclick = () => { currentExtraDates.splice(index, 1); renderExtraDates(); };
+        div.append(span, ' ', btn);
         container.appendChild(div);
     });
 }
@@ -738,35 +750,136 @@ function addUrlField(name = '', url = '', description = '', image = '') {
     const container = document.getElementById('urls-container');
     const div = document.createElement('div');
     div.className = 'multi-item url-input-item';
-    div.innerHTML = `<button type="button" class="btn-remove-item">×</button>
-        <div class="multi-item-row"><span style="font-size: 12px; width: 40px;">URL</span><input type="url" class="url-val" placeholder="https://..." value="${url}"></div>
-        <div class="multi-item-row"><span style="font-size: 12px; width: 40px;">名前</span><input type="text" class="url-name" placeholder="リンクの名前" value="${name}"></div>
-        <input type="hidden" class="url-desc" value="${description}"><input type="hidden" class="url-img" value="${image}">`;
-    div.querySelector('.btn-remove-item').onclick = () => div.remove();
+
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'btn-remove-item';
+    removeBtn.textContent = '×';
+    removeBtn.onclick = () => div.remove();
+
+    const row1 = document.createElement('div');
+    row1.className = 'multi-item-row';
+    const label1 = document.createElement('span');
+    label1.style.cssText = 'font-size: 12px; width: 40px;';
+    label1.textContent = 'URL';
+    const urlInput = document.createElement('input');
+    urlInput.type = 'url';
+    urlInput.className = 'url-val';
+    urlInput.placeholder = 'https://...';
+    urlInput.value = url;
+    row1.append(label1, urlInput);
+
+    const row2 = document.createElement('div');
+    row2.className = 'multi-item-row';
+    const label2 = document.createElement('span');
+    label2.style.cssText = 'font-size: 12px; width: 40px;';
+    label2.textContent = '名前';
+    const nameInput = document.createElement('input');
+    nameInput.type = 'text';
+    nameInput.className = 'url-name';
+    nameInput.placeholder = 'リンクの名前';
+    nameInput.value = name;
+    row2.append(label2, nameInput);
+
+    const descInput = document.createElement('input');
+    descInput.type = 'hidden';
+    descInput.className = 'url-desc';
+    descInput.value = description;
+
+    const imgInput = document.createElement('input');
+    imgInput.type = 'hidden';
+    imgInput.className = 'url-img';
+    imgInput.value = image;
+
+    div.append(removeBtn, row1, row2, descInput, imgInput);
     container.appendChild(div);
+}
+
+function compressImageFile(file, maxSide = 600, quality = 0.6) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Image read failed'));
+        reader.onload = (evt) => {
+            const img = new Image();
+            img.onerror = () => reject(new Error('Invalid image'));
+            img.onload = () => {
+                let { width, height } = img;
+                if (width > maxSide || height > maxSide) {
+                    if (width > height) {
+                        height = Math.round((height * maxSide) / width);
+                        width = maxSide;
+                    } else {
+                        width = Math.round((width * maxSide) / height);
+                        height = maxSide;
+                    }
+                }
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+                canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+                resolve(canvas.toDataURL('image/jpeg', quality));
+            };
+            img.src = evt.target.result;
+        };
+        reader.readAsDataURL(file);
+    });
 }
 
 function addImageField(name = '', data = '') {
     const container = document.getElementById('images-container');
     const div = document.createElement('div');
     div.className = 'multi-item img-input-item';
-    div.innerHTML = `<button type="button" class="btn-remove-item">×</button>
-        <div class="multi-item-row"><span style="font-size: 12px; width: 40px;">名前</span><input type="text" class="img-name" placeholder="画像の名前" value="${name}"></div>
-        <div class="multi-item-row"><input type="file" class="img-file" accept="image/*" style="font-size: 12px;"><input type="hidden" class="img-data" value="${data}"></div>
-        <img class="attachment-preview img-preview" style="display:${data ? 'block' : 'none'};" src="${data}">`;
-    div.querySelector('.btn-remove-item').onclick = () => div.remove();
-    div.querySelector('.img-file').addEventListener('change', e => {
+
+    const removeBtn = document.createElement('button');
+    removeBtn.type = 'button';
+    removeBtn.className = 'btn-remove-item';
+    removeBtn.textContent = '×';
+    removeBtn.onclick = () => div.remove();
+
+    const row1 = document.createElement('div');
+    row1.className = 'multi-item-row';
+    const label1 = document.createElement('span');
+    label1.style.cssText = 'font-size: 12px; width: 40px;';
+    label1.textContent = '名前';
+    const nameInput = document.createElement('input');
+    nameInput.type = 'text';
+    nameInput.className = 'img-name';
+    nameInput.placeholder = '画像の名前';
+    nameInput.value = name;
+    row1.append(label1, nameInput);
+
+    const row2 = document.createElement('div');
+    row2.className = 'multi-item-row';
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.className = 'img-file';
+    fileInput.accept = 'image/*';
+    fileInput.style.fontSize = '12px';
+    const dataInput = document.createElement('input');
+    dataInput.type = 'hidden';
+    dataInput.className = 'img-data';
+    dataInput.value = data;
+    row2.append(fileInput, dataInput);
+
+    const preview = document.createElement('img');
+    preview.className = 'attachment-preview img-preview';
+    preview.style.display = data ? 'block' : 'none';
+    if (data) preview.src = data;
+
+    fileInput.addEventListener('change', async (e) => {
         const file = e.target.files[0];
-        if (file) {
-            const reader = new FileReader();
-            reader.onload = evt => {
-                div.querySelector('.img-data').value = evt.target.result;
-                div.querySelector('.img-preview').src = evt.target.result;
-                div.querySelector('.img-preview').style.display = 'block';
-            };
-            reader.readAsDataURL(file);
+        if (!file) return;
+        try {
+            const compressed = await compressImageFile(file);
+            dataInput.value = compressed;
+            preview.src = compressed;
+            preview.style.display = 'block';
+        } catch (err) {
+            alert('画像の読み込みに失敗しました。');
         }
     });
+
+    div.append(removeBtn, row1, row2, preview);
     container.appendChild(div);
 }
 
@@ -774,8 +887,22 @@ function addSubtaskField(title = '', completed = false, id = null) {
     const container = document.getElementById('subtasks-container');
     const div = document.createElement('div');
     div.className = 'subtask-item';
-    div.innerHTML = `<input type="text" placeholder="サブタスクを入力..." data-id="${id || generateId()}" data-completed="${completed}" value="${title}" class="st-input"><button type="button" class="btn-st-del">×</button>`;
-    div.querySelector('.btn-st-del').onclick = () => div.remove();
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.placeholder = 'サブタスクを入力...';
+    input.dataset.id = id || generateId();
+    input.dataset.completed = String(completed);
+    input.value = title;
+    input.className = 'st-input';
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn-st-del';
+    delBtn.textContent = '×';
+    delBtn.onclick = () => div.remove();
+
+    div.append(input, delBtn);
     container.appendChild(div);
 }
 
@@ -787,13 +914,7 @@ async function loadTasks() {
 
 function applySwipeToDelete(wrapperEl, taskItemEl, task) {
     let startX = 0, currentX = 0, isDragging = false, lastMoveX = 0;
-    
-    const startDrag = (e) => {
-        if (e.target.closest('input') || e.target.closest('a')) return;
-        startX = e.type.includes('touch') ? e.touches[0].clientX : e.clientX;
-        currentX = 0; lastMoveX = 0; isDragging = true;
-        taskItemEl.style.transition = 'none';
-    };
+
     const moveDrag = (e) => {
         if (!isDragging) return;
         currentX = (e.type.includes('touch') ? e.touches[0].clientX : e.clientX) - startX;
@@ -811,12 +932,14 @@ function applySwipeToDelete(wrapperEl, taskItemEl, task) {
     const endDrag = async () => {
         if (!isDragging) return;
         isDragging = false;
+        window.removeEventListener('mousemove', moveDrag);
+        window.removeEventListener('mouseup', endDrag);
         taskItemEl.style.transition = 'transform 0.2s ease-out';
         if (Math.abs(currentX) > 80) {
             const dir = currentX > 0 ? 1 : -1;
             taskItemEl.style.transform = `translateX(${dir * window.innerWidth}px)`;
             setTimeout(async () => {
-                if(confirm('本当に削除しますか？')) {
+                if (confirm('本当に削除しますか？')) {
                     await deleteTask(task.id);
                     loadTasks();
                     if (document.getElementById('view-calendar').classList.contains('active')) renderCalendar(selectedDateStr);
@@ -828,12 +951,21 @@ function applySwipeToDelete(wrapperEl, taskItemEl, task) {
             taskItemEl.style.transform = 'translateX(0)';
         }
     };
-    taskItemEl.addEventListener('touchstart', startDrag, {passive: true});
-    taskItemEl.addEventListener('touchmove', moveDrag, {passive: true});
+    const startDrag = (e) => {
+        if (e.target.closest('input') || e.target.closest('a')) return;
+        startX = e.type.includes('touch') ? e.touches[0].clientX : e.clientX;
+        currentX = 0; lastMoveX = 0; isDragging = true;
+        taskItemEl.style.transition = 'none';
+        if (!e.type.includes('touch')) {
+            window.addEventListener('mousemove', moveDrag);
+            window.addEventListener('mouseup', endDrag);
+        }
+    };
+
+    taskItemEl.addEventListener('touchstart', startDrag, { passive: true });
+    taskItemEl.addEventListener('touchmove', moveDrag, { passive: true });
     taskItemEl.addEventListener('touchend', endDrag);
     taskItemEl.addEventListener('mousedown', startDrag);
-    window.addEventListener('mousemove', moveDrag);
-    window.addEventListener('mouseup', endDrag);
 
     taskItemEl.addEventListener('click', (e) => {
         if (Math.abs(lastMoveX) > 10) { e.preventDefault(); return; }
@@ -844,64 +976,90 @@ function applySwipeToDelete(wrapperEl, taskItemEl, task) {
 
 function renderTasks() {
     const list = document.getElementById('task-list');
-    list.innerHTML = '';
-    
+    list.replaceChildren();
+
     let filtered = [...currentTasks];
     const search = document.getElementById('search-input').value.toLowerCase();
     const status = document.getElementById('filter-status').value;
     const sort = document.getElementById('sort-select').value;
 
-    if(search) filtered = filtered.filter(t => t.title.toLowerCase().includes(search));
-    if(status === 'active') filtered = filtered.filter(t => !t.completed);
-    if(status === 'completed') filtered = filtered.filter(t => t.completed);
+    if (search) filtered = filtered.filter(t => t.title.toLowerCase().includes(search));
+    if (status === 'active') filtered = filtered.filter(t => !t.completed);
+    if (status === 'completed') filtered = filtered.filter(t => t.completed);
 
     filtered.sort((a, b) => {
-        if(sort === 'deadline') return (a.deadline || '9999-99-99').localeCompare(b.deadline || '9999-99-99');
-        if(sort === 'priority') return b.priority - a.priority;
+        if (sort === 'deadline') return (a.deadline || '9999-99-99').localeCompare(b.deadline || '9999-99-99');
+        if (sort === 'priority') return b.priority - a.priority;
         return new Date(b.createdAt) - new Date(a.createdAt);
     });
 
-    if(filtered.length === 0) {
+    if (filtered.length === 0) {
         document.getElementById('empty-state').classList.remove('hidden');
-    } else {
-        document.getElementById('empty-state').classList.add('hidden');
-        filtered.forEach(task => {
-            const li = document.createElement('li');
-            li.className = `task-item-wrapper ${task.completed ? 'completed' : ''}`;
-            const priorityIcon = task.priority == 3 ? '🔥高' : (task.priority == 2 ? '⭐中' : '🌱低');
-            
-            li.innerHTML = `
-                <div class="task-swipe-bg">
-                    <span class="left-action">🗑️ 削除</span>
-                    <span class="right-action">🗑️ 削除</span>
-                </div>
-                <div class="task-item">
-                    <div class="task-header">
-                        <input type="checkbox" class="task-chk" ${task.completed ? 'checked' : ''}>
-                        <div class="task-content">
-                            <input type="text" class="inline-edit-title" value="${task.title}">
-                            <div class="task-meta">
-                                <span class="inline-date-wrapper">📅 <input type="${task.deadline && task.deadline.includes('T') ? 'datetime-local' : 'date'}" class="inline-edit-date" value="${task.deadline || ''}"></span>
-                                <span class="inline-date-wrapper">${priorityIcon}</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>`;
-            
-            const taskItemEl = li.querySelector('.task-item');
-            
-            taskItemEl.querySelector('.inline-edit-title').addEventListener('change', async e => { task.title = e.target.value; await saveTask(task); });
-            taskItemEl.querySelector('.inline-edit-date').addEventListener('change', async e => {
-                task.deadline = e.target.value;
-                task.deadlineAt = e.target.value && e.target.value.includes('T') ? new Date(e.target.value).toISOString() : '';
-                await saveTask(task); loadTasks();
-            });
-            taskItemEl.querySelector('.task-chk').addEventListener('change', async (e) => { await toggleTaskStatus(task); loadTasks(); });
-
-            applySwipeToDelete(li, taskItemEl, task);
-            list.appendChild(li);
-        });
+        return;
     }
+
+    document.getElementById('empty-state').classList.add('hidden');
+    filtered.forEach(task => {
+        const li = document.createElement('li');
+        li.className = `task-item-wrapper ${task.completed ? 'completed' : ''}`;
+        const priorityIcon = task.priority == 3 ? '🔥高' : (task.priority == 2 ? '⭐中' : '🌱低');
+
+        const swipeBg = document.createElement('div');
+        swipeBg.className = 'task-swipe-bg';
+        swipeBg.innerHTML = '<span class="left-action">🗑️ 削除</span><span class="right-action">🗑️ 削除</span>';
+
+        const taskItemEl = document.createElement('div');
+        taskItemEl.className = 'task-item';
+
+        const header = document.createElement('div');
+        header.className = 'task-header';
+
+        const chk = document.createElement('input');
+        chk.type = 'checkbox';
+        chk.className = 'task-chk';
+        chk.checked = Boolean(task.completed);
+        chk.addEventListener('change', async () => { await toggleTaskStatus(task); loadTasks(); });
+
+        const content = document.createElement('div');
+        content.className = 'task-content';
+
+        const titleInput = document.createElement('input');
+        titleInput.type = 'text';
+        titleInput.className = 'inline-edit-title';
+        titleInput.value = task.title;
+        titleInput.addEventListener('change', async e => { task.title = e.target.value; await saveTask(task); });
+
+        const meta = document.createElement('div');
+        meta.className = 'task-meta';
+
+        const dateWrapper = document.createElement('span');
+        dateWrapper.className = 'inline-date-wrapper';
+        dateWrapper.append('📅 ');
+        const dateInput = document.createElement('input');
+        dateInput.type = task.deadline && task.deadline.includes('T') ? 'datetime-local' : 'date';
+        dateInput.className = 'inline-edit-date';
+        dateInput.value = task.deadline || '';
+        dateInput.addEventListener('change', async e => {
+            task.deadline = e.target.value;
+            task.deadlineAt = e.target.value && e.target.value.includes('T') ? new Date(e.target.value).toISOString() : '';
+            await saveTask(task);
+            loadTasks();
+        });
+        dateWrapper.appendChild(dateInput);
+
+        const priorityWrapper = document.createElement('span');
+        priorityWrapper.className = 'inline-date-wrapper';
+        priorityWrapper.textContent = priorityIcon;
+
+        meta.append(dateWrapper, priorityWrapper);
+        content.append(titleInput, meta);
+        header.append(chk, content);
+        taskItemEl.appendChild(header);
+        li.append(swipeBg, taskItemEl);
+
+        applySwipeToDelete(li, taskItemEl, task);
+        list.appendChild(li);
+    });
 }
 
 function isTaskOnDate(task, dateStr) {
