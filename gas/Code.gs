@@ -57,17 +57,6 @@ function doPost(e) {
   }
 }
 
-
-  try {
-    writeTaskSnapshot(request.tasks);
-    if (notificationEmail !== undefined) taskflowSaveNotificationEmail(notificationEmail);
-    return taskflowJsonResponse({ ok: true, taskCount: request.tasks.length });
-  } catch (error) {
-    console.error('TaskFlow sync failed: ' + error.message);
-    throw new Error('TaskFlow sync could not be saved.');
-  }
-}
-
 function taskflowIsValidNotificationEmail(value) {
   return typeof value === 'string' && value.length <= 254 &&
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
