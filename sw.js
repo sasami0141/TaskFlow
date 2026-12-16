@@ -1,15 +1,24 @@
-const CACHE_NAME = 'v-51';
+const CACHE_NAME = 'v-52';
 const urlsToCache = [
   './',
   './index.html',
   './css/style.css',
-  './js/app_core.js?v=51',
+  './js/app_core.js?v=52',
   './manifest.json',
   './taskflow_icon.png'
 ];
 
 self.addEventListener('install', event => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then(cache => cache.addAll(urlsToCache))
+  );
   self.skipWaiting();
+});
+
+self.addEventListener('message', event => {
+  if (event.data && event.data.action === 'skipWaiting') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('activate', event => {
