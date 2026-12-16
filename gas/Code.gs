@@ -41,6 +41,23 @@ function doPost(e) {
     }
   }
 
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) {
+    return taskflowJsonResponse({ ok: false, error: 'Server is busy. Try again later.' });
+  }
+  try {
+    writeTaskSnapshot(request.tasks);
+    if (notificationEmail !== undefined) taskflowSaveNotificationEmail(notificationEmail);
+    return taskflowJsonResponse({ ok: true, taskCount: request.tasks.length });
+  } catch (error) {
+    console.error('TaskFlow sync failed: ' + error.message);
+    throw new Error('TaskFlow sync could not be saved.');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+
   try {
     writeTaskSnapshot(request.tasks);
     if (notificationEmail !== undefined) taskflowSaveNotificationEmail(notificationEmail);
@@ -213,10 +230,28 @@ function scanTaskNotifications() {
     const sentAt = now.toISOString();
     const logRows = due.map(function(notice) { return [notice.key, sentAt]; });
     logSheet.getRange(logSheet.getLastRow() + 1, 1, logRows.length, 2).setValues(logRows);
+
+    const totalRows = logSheet.getLastRow();
+    if (totalRows > 1) {
+      const cutoff = now.getTime() - 90 * 24 * 60 * 60 * 1000;
+      const allLogs = logSheet.getRange(2, 1, totalRows - 1, 2).getValues();
+      const recentLogs = allLogs.filter(function(row) {
+        const t = Date.parse(row[1]);
+        return !Number.isNaN(t) && t >= cutoff;
+      });
+      if (recentLogs.length < allLogs.length) {
+        logSheet.getRange(2, 1, totalRows - 1, 2).clearContent();
+        if (recentLogs.length > 0) {
+          logSheet.getRange(2, 1, recentLogs.length, 2).setValues(recentLogs);
+        }
+      }
+    }
   } finally {
     lock.releaseLock();
   }
 }
+
+
 
 function taskflowReadTask(row, headers) {
   const values = {};
