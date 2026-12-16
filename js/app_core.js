@@ -1080,11 +1080,14 @@ function renderCalendar(restoreSelectedDate = null) {
     document.getElementById('cal-next').onclick = () => { calDate.setMonth(calDate.getMonth()+1); renderCalendar(); };
     
     const grid = document.getElementById('calendar-grid');
-    grid.innerHTML = '';
+    grid.replaceChildren();
     const daysInMonth = new Date(calDate.getFullYear(), calDate.getMonth()+1, 0).getDate();
     
     ['日','月','火','水','木','金','土'].forEach(wd => {
-        const div = document.createElement('div'); div.style.fontWeight = 'bold'; div.style.color = 'var(--text-secondary)'; div.style.padding = '8px 0'; div.innerText = wd; grid.appendChild(div);
+        const div = document.createElement('div');
+        div.style.cssText = 'font-weight:bold; color:var(--text-secondary); padding:8px 0;';
+        div.textContent = wd;
+        grid.appendChild(div);
     });
 
     const firstDay = new Date(calDate.getFullYear(), calDate.getMonth(), 1).getDay();
@@ -1096,7 +1099,7 @@ function renderCalendar(restoreSelectedDate = null) {
         const div = document.createElement('div');
         div.className = `cal-day ${hasTask ? 'has-task' : ''}`;
         if (dateStr === selectedDateStr) div.classList.add('selected-day');
-        div.innerText = i;
+        div.textContent = i;
         
         div.onclick = () => {
             if (selectedDateStr === dateStr) { openModal(null, dateStr); return; }
@@ -1104,30 +1107,62 @@ function renderCalendar(restoreSelectedDate = null) {
             div.classList.add('selected-day');
             selectedDateStr = dateStr;
 
-            const dayTasks = currentTasks.filter(t => isTaskOnDate(t, dateStr));
-            let taskHtml = dayTasks.length === 0 ? '<p style="color:var(--text-secondary)">タスクはありません</p>' : dayTasks.map(t => {
-                const timePart = (t.deadline && t.deadline.startsWith(dateStr) && t.deadline.includes('T')) ? t.deadline.split('T')[1] : '';
-                return `
-                <div class="task-item-wrapper cal-task-wrapper" data-task-id="${t.id}" style="margin-bottom:8px;">
-                    <div class="task-swipe-bg" style="border-radius: 8px;">
-                        <span class="left-action">🗑️ 削除</span>
-                        <span class="right-action">🗑️ 削除</span>
-                    </div>
-                    <div class="task-item" style="display:flex; flex-direction:column; align-items:flex-start;">
-                        <div style="font-weight:600; width:100%; pointer-events:none;">${t.completed?'✓ ':'🟢 '}${t.title} <span style="font-size: 0.8em; color: var(--text-secondary); font-weight:normal;">${timePart}</span></div>
-                    </div>
-                </div>`;
-            }).join('');
-            
-            taskHtml += `<button class="btn-outline full-width" style="margin-top:16px;" onclick="openModal(null, '${dateStr}')">＋ ${calDate.getMonth()+1}月${i}日にタスクを追加</button>`;
             const container = document.getElementById('calendar-tasks');
-            container.innerHTML = `<h3>${calDate.getMonth()+1}月${i}日の予定</h3><br>` + taskHtml;
-            
-            container.querySelectorAll('.cal-task-wrapper').forEach(wrapperEl => {
-                const task = currentTasks.find(t => t.id === wrapperEl.getAttribute('data-task-id'));
-                const taskItemEl = wrapperEl.querySelector('.task-item');
-                if(task && taskItemEl) applySwipeToDelete(wrapperEl, taskItemEl, task);
-            });
+            container.replaceChildren();
+
+            const heading = document.createElement('h3');
+            heading.textContent = `${calDate.getMonth()+1}月${i}日の予定`;
+            container.append(heading, document.createElement('br'));
+
+            const dayTasks = currentTasks.filter(t => isTaskOnDate(t, dateStr));
+            if (dayTasks.length === 0) {
+                const emptyP = document.createElement('p');
+                emptyP.style.color = 'var(--text-secondary)';
+                emptyP.textContent = 'タスクはありません';
+                container.appendChild(emptyP);
+            } else {
+                dayTasks.forEach(t => {
+                    const timePart = (t.deadline && t.deadline.startsWith(dateStr) && t.deadline.includes('T')) ? t.deadline.split('T')[1] : '';
+
+                    const wrapper = document.createElement('div');
+                    wrapper.className = 'task-item-wrapper cal-task-wrapper';
+                    wrapper.dataset.taskId = t.id;
+                    wrapper.style.marginBottom = '8px';
+
+                    const swipeBg = document.createElement('div');
+                    swipeBg.className = 'task-swipe-bg';
+                    swipeBg.style.borderRadius = '8px';
+                    swipeBg.innerHTML = '<span class="left-action">🗑️ 削除</span><span class="right-action">🗑️ 削除</span>';
+
+                    const taskItemEl = document.createElement('div');
+                    taskItemEl.className = 'task-item';
+                    taskItemEl.style.cssText = 'display:flex; flex-direction:column; align-items:flex-start;';
+
+                    const titleDiv = document.createElement('div');
+                    titleDiv.style.cssText = 'font-weight:600; width:100%; pointer-events:none;';
+                    titleDiv.textContent = `${t.completed ? '✓ ' : '🟢 '}${t.title} `;
+
+                    if (timePart) {
+                        const timeSpan = document.createElement('span');
+                        timeSpan.style.cssText = 'font-size: 0.8em; color: var(--text-secondary); font-weight:normal;';
+                        timeSpan.textContent = timePart;
+                        titleDiv.appendChild(timeSpan);
+                    }
+
+                    taskItemEl.appendChild(titleDiv);
+                    wrapper.append(swipeBg, taskItemEl);
+                    container.appendChild(wrapper);
+
+                    applySwipeToDelete(wrapper, taskItemEl, t);
+                });
+            }
+
+            const addBtn = document.createElement('button');
+            addBtn.className = 'btn-outline full-width';
+            addBtn.style.marginTop = '16px';
+            addBtn.textContent = `＋ ${calDate.getMonth()+1}月${i}日にタスクを追加`;
+            addBtn.onclick = () => openModal(null, dateStr);
+            container.appendChild(addBtn);
         };
         grid.appendChild(div);
         if (dateStr === restoreSelectedDate) div.onclick();
